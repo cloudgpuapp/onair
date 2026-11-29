@@ -1,0 +1,19 @@
+# Build output
+/onair
+/dist/
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# macOS
+.DS_Store
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+
+# Rendered Markdown is never committed; link the .md
+*.html
