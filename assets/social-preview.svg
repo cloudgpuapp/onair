@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="t">
+  <title id="t">onair: who holds the camera, and what else is on</title>
+  <style>
+    .name{font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:128px;font-weight:700;fill:#ECE8E1;letter-spacing:-2px}
+    .tag{font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:38px;fill:#ECE8E1}
+    .sub{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:26px;fill:#80858F}
+  </style>
+  <rect width="1280" height="640" fill="#15171C"/>
+  <!-- The mark (assets/onair-mark.svg) at 240 px. -->
+  <g transform="translate(120 200) scale(3.75)">
+    <rect x="1" y="1" width="62" height="62" rx="14" fill="#15171C" stroke="#23262D" stroke-width="2"/>
+    <circle cx="32" cy="32" r="18.5" fill="none" stroke="#ECE8E1" stroke-width="5"/>
+    <circle cx="32" cy="32" r="10" fill="#F0524A"/>
+  </g>
+  <text class="name" x="420" y="318">onair</text>
+  <text class="tag" x="424" y="382">Who holds the camera, and what else is on.</text>
+  <text class="sub" x="424" y="436">a read-only terminal view for macOS</text>
+  <rect x="424" y="470" width="64" height="6" rx="3" fill="#F0524A"/>
+</svg>

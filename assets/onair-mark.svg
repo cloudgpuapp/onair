@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="t">
+  <title id="t">onair</title>
+  <!-- An "on air" recording light: a lit lamp inside its housing ring, on a dark tile.
+       Palette: ink #15171C, chrome #23262D, paper #ECE8E1, signal #F0524A. -->
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#15171C" stroke="#23262D" stroke-width="2"/>
+  <circle cx="32" cy="32" r="18.5" fill="none" stroke="#ECE8E1" stroke-width="5"/>
+  <circle cx="32" cy="32" r="10" fill="#F0524A"/>
+</svg>
