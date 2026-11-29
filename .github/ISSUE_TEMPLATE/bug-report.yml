@@ -1,0 +1,77 @@
+name: Bug report
+description: onair showed something different from what your Mac is doing, or failed to run.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Questions, ideas and "is this supposed to work like this?" belong in
+        [Discussions](https://github.com/phspagiari/onair/discussions). This
+        form is for behaviour that contradicts the README.
+
+        **onair's output describes your Mac's security posture.** It can
+        contain profile names, organisation names, management and VPN server
+        names, certificate names, process lists and the sites your browser
+        used. Redact all of that before you paste anything below, and replace
+        it with an invented name such as `Example Corp` or
+        `mdm.example.com`. Do not attach a screenshot or a `--json` dump
+        unedited. If you cannot describe the problem without the real values,
+        say so and a maintainer will ask for the one line that matters.
+
+  - type: input
+    id: version
+    attributes:
+      label: onair version
+      description: Output of `onair --version`, or the release tag or commit you built.
+      placeholder: onair v0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Output of `sw_vers -productVersion`, and whether your user is in the `admin` group.
+      placeholder: 26.1 · admin
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which view or command
+      options:
+        - Live view (1)
+        - Network view (2)
+        - Management view (3)
+        - TLS check (t or status --tls)
+        - onair status
+        - onair status --json
+        - Build, install or startup
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What your Mac is actually doing, and what onair should have shown.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What onair showed instead
+      description: The relevant rows only, redacted as described above.
+      render: text
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Redaction
+      options:
+        - label: I removed or replaced profile, organisation, server, certificate and site names, and any process list, before pasting.
+          required: true

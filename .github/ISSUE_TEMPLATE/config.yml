@@ -1,0 +1,13 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/phspagiari/onair/discussions
+    about: >
+      Anything that is not a reproducible bug: a source you would like it to
+      read, a macOS version it should handle, or "is this supposed to work
+      like this?".
+  - name: Security vulnerability
+    url: https://github.com/phspagiari/onair/security/advisories/new
+    about: >
+      Report privately through GitHub. Please do not open a public issue for
+      something exploitable.
