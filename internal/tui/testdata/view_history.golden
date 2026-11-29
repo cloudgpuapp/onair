@@ -1,0 +1,30 @@
+ onair · mbp    [1 Live]  2 Network  3 Management                                          10:00:00 
+╭ Sensors · history ───────────────────────────────────────────────────────────────────────────────╮
+│   Microphone    Example                                                05:00        05:20    20m │
+│ › Screen        Screenshot                                             01:00        01:02     2m │
+│   Camera        Photo Booth                                      01-14 04:00  01-14 04:05     5m │
+│   System audio  Early Bird                                                 —  01-14 22:30  ≥ 30m │
+╰─────────────────────────────────────────────────────────────────────────────── loading history… ─╯
+╭ Sharing ─────────────────────────────────────────────────────────────────────────────────────────╮
+│   ● Remote Login         on                                                                      │
+│   ○ Screen Sharing       off                                                                     │
+│   ● File Sharing         on                                                                      │
+│   ○ Remote Apple Events  off                                                                     │
+│   ● AirPlay Receiver     on                                                                      │
+│   ● Bluetooth            on (discoverable)                                                       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ Listeners ───────────────────────────────────────────────────────────────────────────────────────╮
+│    5000  *            ControlCenter   1240  alex                                                 │
+│    7000  *            ControlCenter   1240  alex                                                 │
+│   49152  *            rapportd         612  alex                                                 │
+│   54321  192.168.1.5  someapp         9001  alex                                                 │
+│    3000  127.0.0.1    node           23450  alex                                                 │
+│    5432  [::1]        postgres         710  alex                                                 │
+│    6379  127.0.0.1    redis-server     711  alex                                                 │
+╰─────────────────────────────────────────────── 1-7 of 10 · own processes only · sudo to see all ─╯
+╭ Selected ────────────────────────────────────────────────────────────────────────────────────────╮
+│ Screen · com.apple.screencaptureui                                                               │
+│ held 01:00 → 01:02 (2m)                                                                          │
+│                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+ tab panel · ↑↓ row · h current · c copy · r refresh · q quit                                       

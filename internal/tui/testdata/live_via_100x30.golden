@@ -1,0 +1,30 @@
+ onair · mbp    [1 Live]  2 Network  3 Management                                          10:00:00 
+╭ Sensors ─────────────────────────────────────────────────────────────────────────────────────────╮
+│   ● Camera        Example Camera Extension                                         1h 24m  08:35 │
+│ › ● Microphone    Google Chrome → meet.example.com                                    12s  09:59 │
+│   ● Microphone    Zoom 会議                                                            4m  09:56 │
+│   ● System audio  Example                                                        ≥ 12h 0m        │
+│   ○ Screen        —                                                                              │
+╰─────────────────────────────────────────────────────────────────────────────── loading history… ─╯
+╭ Sharing ─────────────────────────────────────────────────────────────────────────────────────────╮
+│   ● Remote Login         on                                                                      │
+│   ○ Screen Sharing       off                                                                     │
+│   ● File Sharing         on                                                                      │
+│   ○ Remote Apple Events  off                                                                     │
+│   ● AirPlay Receiver     on                                                                      │
+│   ● Bluetooth            on (discoverable)                                                       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ Listeners ───────────────────────────────────────────────────────────────────────────────────────╮
+│    5000  *            ControlCenter   1240  alex                                                 │
+│    7000  *            ControlCenter   1240  alex                                                 │
+│   49152  *            rapportd         612  alex                                                 │
+│   54321  192.168.1.5  someapp         9001  alex                                                 │
+│    3000  127.0.0.1    node           23450  alex                                                 │
+│    5432  [::1]        postgres         710  alex                                                 │
+╰─────────────────────────────────────────────── 1-6 of 10 · own processes only · sudo to see all ─╯
+╭ Selected ────────────────────────────────────────────────────────────────────────────────────────╮
+│ Microphone · com.google.Chrome                                                                   │
+│ likely meet.example.com · profile Person 1 · pid 81230 (also: 105) · held since 09:59:48         │
+│ to drop: kill 81230                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+ tab panel · ↑↓ row · h history · c copy · r refresh · q quit                                       

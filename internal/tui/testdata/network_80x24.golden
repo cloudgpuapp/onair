@@ -1,0 +1,24 @@
+ onair · mbp    1 Live  [2 Network]  3 Management                      10:00:00 
+╭ Network ─────────────────────────────────────────────────────────────────────╮
+│ IN THE PATH                                                                  │
+│ › ○ System proxy     none                                                    │
+│   ○ VPN              Corp VPN                   Disconnected  (com.example.… │
+│   ● Network ext      com.example.proxy.nwexte…  activated enabled            │
+│   ● Network ext      com.example.filter.nwext…  activated enabled            │
+│   ● Managed payload  com.apple.webcontent-filter                             │
+│ TRUST                                                                        │
+│   ● Extra CA  ca.office.example.com  Example Corp  expires 2033-06-30        │
+│ ROUTE                                                                        │
+│     DNS            192.168.10.1  en1                                         │
+│     Default route  192.168.10.1  en1                                         │
+│     Tunnels        5             (utun0 … utun4)                             │
+│   ○ Firewall       off                                                       │
+│ TLS CHECK                                                                    │
+│     TLS check          10:00:00, as seen by this process                     │
+╰───────────────────────────────────────────────────────────────── 1-15 of 19 ─╯
+╭ Selected ────────────────────────────────────────────────────────────────────╮
+│ System proxy · none                                                          │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ↑↓ row · t tls check · c copy hint · r refresh · q quit                        

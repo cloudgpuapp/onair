@@ -1,0 +1,30 @@
+ onair · mbp    [1 Live]  2 Network  3 Management                                          10:00:00 
+╭ Sensors ─────────────────────────────────────────────────────────────────────────────────────────╮
+│ › ? Camera        unknown                                                                        │
+│   ? Microphone    unknown                                                                        │
+│   ? Screen        unknown                                                                        │
+│   ? System audio  unknown                                                                        │
+╰────────────────────────────────────────────────── log show: exit code 1 · stream down, retrying ─╯
+╭ Sharing ─────────────────────────────────────────────────────────────────────────────────────────╮
+│   ? Remote Login         unknown                                                                 │
+│   ? Screen Sharing       unknown                                                                 │
+│   ? File Sharing         unknown                                                                 │
+│   ? Remote Apple Events  unknown                                                                 │
+│   ? AirPlay Receiver     unknown                                                                 │
+│   ? Bluetooth            unknown                                                                 │
+╰───────────────── Remote Login: unexpected command: /bin/launchctl print system/com.openssh.sshd ─╯
+╭ Listeners ───────────────────────────────────────────────────────────────────────────────────────╮
+│   ? unknown                                                                                      │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────── lsof: exit status 1 ─╯
+╭ Selected ────────────────────────────────────────────────────────────────────────────────────────╮
+│ Camera · unknown                                                                                 │
+│ log show: exit code 1                                                                            │
+│                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+ tab panel · ↑↓ row · h history · c copy · r refresh · q quit                                       

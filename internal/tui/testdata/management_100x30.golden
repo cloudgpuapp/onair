@@ -1,0 +1,30 @@
+ onair · mbp    1 Live  2 Network  [3 Management]                                          10:00:00 
+╭ Management ──────────────────────────────────────────────────────────────────────────────────────╮
+│ ENROLLMENT                                                                                       │
+│   ● MDM  enrolled, user approved, DEP  mdm.example.com                                           │
+│ PROFILES                                                                                         │
+│ ›   Example Corp MDM      Example Corp  2 payloads                                               │
+│     Wi-Fi                 Example Corp  1 payload                                                │
+│     Example MDM Settings  —             1 payload                                                │
+│ MANAGED DOMAINS                                                                                  │
+│     com.apple.dock                                                                               │
+│     com.example.agent                                                                            │
+│ SECURITY EXTENSIONS                                                                              │
+│   ● Security ext  com.example.edr.sysext  endpoint_security  activated enabled                   │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭ Selected ────────────────────────────────────────────────────────────────────────────────────────╮
+│ Example Corp MDM · Example Corp                                                                  │
+│ com.example.mdm.profile                                                                          │
+│ installed 2026-03-02 10:11:12 +0000                                                              │
+│ com.apple.dock, com.apple.webcontent-filter                                                      │
+│ hint: System Settings → General → Device Management                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ↑↓ row · c copy hint · r refresh · q quit                                                          

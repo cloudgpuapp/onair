@@ -1,0 +1,277 @@
+package tui
+
+import (
+	"crypto/x509"
+	"fmt"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/phspagiari/onair/internal/collect"
+	"github.com/phspagiari/onair/internal/model"
+	"github.com/phspagiari/onair/internal/network"
+	"github.com/phspagiari/onair/internal/rows"
+)
+
+// The Network and Management views (2 and 3) show the posture of the Mac: what sits in
+// the traffic path and what is managed. Both read one collect.Posture result.
+
+type viewID int
+
+const (
+	viewLive viewID = iota
+	viewNetwork
+	viewManagement
+	numViews
+)
+
+var viewNames = [numViews]string{"Live", "Network", "Management"}
+
+const (
+	postureEvery  = 60 * time.Second // reload while view 2 or 3 is visible
+	stripContent  = 5                // content lines of the Selected strip in view 2 and 3 ...
+	stripShort    = 3                // ... and when the terminal is short
+	stripTallFrom = 26               // terminal height from which the tall strip is used
+	hintPrefix    = "hint: "
+)
+
+// posture is the state of views 2 and 3.
+type posture struct {
+	loaded   bool // a result arrived; until then the panels say loading…
+	inflight bool
+	seq      int       // the latest load issued; older results are ignored
+	last     time.Time // when the latest load started
+
+	net   model.Network
+	mgmt  model.Management
+	certs []*x509.Certificate // the System-keychain CAs the TLS check compares chains against
+
+	tlsRunning bool
+}
+
+// Messages of the posture loader and the TLS check.
+type (
+	postureMsg struct {
+		seq   int
+		net   model.Network
+		mgmt  model.Management
+		certs []*x509.Certificate
+	}
+	tlsMsg struct {
+		results []model.TLSResult
+		at      *time.Time
+	}
+)
+
+// postureCmd loads the posture. The result carries the sequence number it was issued
+// with, so a slow load cannot overwrite a newer one.
+func (m *Model) postureCmd() tea.Cmd {
+	m.post.seq++
+	m.post.inflight = true
+	m.post.last = m.opt.Now()
+	seq := m.post.seq
+	ctx, r, readDir := m.ctx, m.r, m.opt.ReadDir
+	return func() tea.Msg {
+		n, mg, certs := collect.Posture(ctx, r, readDir)
+		return postureMsg{seq: seq, net: n, mgmt: mg, certs: certs}
+	}
+}
+
+func (m *Model) onPosture(msg postureMsg) {
+	if msg.seq != m.post.seq {
+		return
+	}
+	m.post.inflight = false
+	if old := m.post.net; old.TLSCheckedAt != nil { // results stay until the next t
+		msg.net.TLS, msg.net.TLSCheckedAt = old.TLS, old.TLSCheckedAt
+	}
+	m.post.net, m.post.mgmt, m.post.certs = msg.net, msg.mgmt, msg.certs
+	m.post.loaded = true
+}
+
+// tlsCmd starts the TLS check: the only place onair opens a network connection, and
+// only from the t key in the Network view. It runs on a copy of the network data
+// through collect.RunTLSCheck, the same code `status --tls` uses, so both print the
+// same verdicts.
+func (m *Model) tlsCmd() tea.Cmd {
+	switch {
+	case m.post.tlsRunning:
+		return nil
+	case !m.post.loaded:
+		// Without the System-keychain CAs "no local CA matched" proves nothing.
+		return m.setNote("network data is still loading")
+	}
+	m.post.tlsRunning = true
+	n, certs := m.post.net, m.post.certs
+	ctx, chain, now := m.ctx, m.opt.Chain, m.opt.Now
+	return func() tea.Msg {
+		collect.RunTLSCheck(ctx, &n, certs, chain, now)
+		return tlsMsg{results: n.TLS, at: n.TLSCheckedAt}
+	}
+}
+
+func (m *Model) onTLS(msg tlsMsg) {
+	m.post.tlsRunning = false
+	m.post.net.TLS, m.post.net.TLSCheckedAt = msg.results, msg.at
+}
+
+// setView switches the view. The first time view 2 or 3 opens, the posture loads.
+func (m *Model) setView(v viewID) tea.Cmd {
+	m.view = v
+	if v != viewLive && !m.post.loaded && !m.post.inflight {
+		return m.postureCmd()
+	}
+	return nil
+}
+
+// postureTick reloads the posture once a minute while view 2 or 3 is visible.
+func (m *Model) postureTick(now time.Time) tea.Cmd {
+	if m.view == viewLive || m.post.inflight || now.Sub(m.post.last) < postureEvery {
+		return nil
+	}
+	return m.postureCmd()
+}
+
+// viewKey handles the keys of views 2 and 3: tab, shift+tab and h do nothing there.
+func (m *Model) viewKey(k string) tea.Cmd {
+	switch k {
+	case "up", "k":
+		m.vsel[m.view] = moveSel(m.items(), m.vsel[m.view], -1)
+	case "down", "j":
+		m.vsel[m.view] = moveSel(m.items(), m.vsel[m.view], 1)
+	case "r":
+		return m.postureCmd()
+	case "c":
+		if hint := m.selectedRow().Hint; hint != "" {
+			return m.copyText(hint)
+		}
+	case "t":
+		if m.view == viewNetwork {
+			return m.tlsCmd()
+		}
+	}
+	return nil
+}
+
+// --- derived data ---
+
+// sections are the sections of the current view; nil until the posture arrives.
+func (m Model) sections() []rows.Section {
+	if !m.post.loaded {
+		return nil
+	}
+	if m.view == viewManagement {
+		return rows.Management(m.post.mgmt)
+	}
+	secs := rows.Network(m.post.net, m.opt.Now().Location())
+	for i := range secs {
+		if secs[i].Title == rows.TitleTLS {
+			secs[i].Rows = m.tlsRows(secs[i].Rows)
+		}
+	}
+	return secs
+}
+
+// tlsRows are the rows of the TLS CHECK section: an invitation before the first check,
+// a note while it runs, the results afterwards.
+func (m Model) tlsRows(results []rows.Row) []rows.Row {
+	switch {
+	case m.post.tlsRunning:
+		return []rows.Row{{Cells: []string{"checking…"}}}
+	case m.post.net.TLSCheckedAt == nil:
+		return []rows.Row{{Cells: []string{fmt.Sprintf("press t: one handshake each to %d public hosts", len(network.TLSHosts))}}}
+	}
+	return results
+}
+
+func (m Model) items() []item { return flatten(m.sections()) }
+
+// selectedRow is the highlighted row of the current view; the zero Row when there is none.
+func (m Model) selectedRow() rows.Row {
+	items := m.items()
+	if i := m.vsel[m.view]; i >= 0 && i < len(items) && !items[i].isTitle() {
+		return items[i].row
+	}
+	return rows.Row{}
+}
+
+// stripLines is the number of content lines of the Selected strip in view 2 and 3.
+func (m Model) stripLines() int {
+	if m.height >= stripTallFrom {
+		return stripContent
+	}
+	return stripShort
+}
+
+// panelHeight is the height, border included, of the panel of view 2 or 3.
+func (m Model) panelHeight() int {
+	return max(m.height-2-(m.stripLines()+border), border+1)
+}
+
+// fixupPosture clamps the selection of the current view and scrolls it into sight.
+func (m *Model) fixupPosture() {
+	items := m.items()
+	v := m.view
+	m.vsel[v] = selectableFrom(items, m.vsel[v])
+	m.vtop[v] = scrollTop(items, m.vsel[v], m.vtop[v], max(m.panelHeight()-border, 1))
+}
+
+// --- rendering ---
+
+func (m Model) postureView() string {
+	lines := []string{m.header()}
+	lines = append(lines, m.postureBox()...)
+	lines = append(lines, m.postureStrip()...)
+	lines = append(lines, m.footer())
+	return strings.Join(lines, "\n")
+}
+
+func (m Model) postureBox() []string {
+	h := m.panelHeight()
+	vis := max(h-border, 1)
+	var lines []string
+	var notes string
+	if !m.post.loaded {
+		lines = []string{row(false, styleDim.Render("loading…"))}
+	} else {
+		items := m.items()
+		top := m.vtop[m.view]
+		lines = sectionLines(items, m.vsel[m.view], top, vis, m.width-boxBorder)
+		notes = indicator(items, top, vis)
+	}
+	return renderBox(viewNames[m.view], true, m.width, h, lines, notes, false)
+}
+
+// postureStrip is the Selected strip: the row's label, its detail lines, and its hint
+// as the last line.
+func (m Model) postureStrip() []string {
+	iw, n := m.width-boxBorder, m.stripLines()
+	title, body := "loading…", []string(nil)
+	if m.post.loaded {
+		title, body = m.rowStrip(m.selectedRow(), n-1)
+	}
+	lines := []string{styleBold.Render(trunc(title, iw))}
+	for _, l := range body {
+		lines = append(lines, trunc(l, iw))
+	}
+	return renderBox("Selected", false, m.width, n+border, lines, "", false)
+}
+
+// rowStrip is the title and at most room lines below it. The hint, when there is one,
+// is always the last of them; the detail lines give way for it.
+func (m Model) rowStrip(r rows.Row, room int) (string, []string) {
+	if len(r.Cells) == 0 {
+		return "none", nil
+	}
+	title := r.Cells[0]
+	if len(r.Cells) > 1 {
+		title += " · " + r.Cells[1]
+	}
+	detail := r.Detail
+	if r.Hint != "" {
+		detail = detail[:min(len(detail), room-1)]
+		return title, append(append([]string{}, detail...), styleDim.Render(hintPrefix)+r.Hint)
+	}
+	return title, detail[:min(len(detail), room)]
+}
