@@ -1,0 +1,52 @@
+onair · mbp · 2026-01-15 10:00:00
+
+SENSORS
+  ● Camera        Google Chrome    1h 24m  com.google.Chrome  pid 105  via likely meet.example.com · profile Work
+  ● System audio  Example        ≥ 12h 0m  com.example.rec    pids 35100, 35102
+  ● xyz           Newcomer            30s  com.example.new    no process found
+  ○ Microphone    —
+  ○ Screen        —
+  ! log format changed? (3 unparsed lines)
+
+SHARING
+  ● Remote Login         on
+  ○ Screen Sharing       off
+  ? File Sharing         unknown  (launchctl exit 1)
+  ○ Remote Apple Events  off
+  ○ AirPlay Receiver     off (inferred)
+  ● Bluetooth            on (discoverable)
+
+LISTENERS  (own processes only; run with sudo to see all)
+   7000  *          ControlCenter   1240  alex
+   8000  127.0.0.1  node           23450  alex
+  49152  [::1]      rapportd         612  alex
+
+NETWORK
+  ● System proxy       HTTPS proxy.example.com:8080, PAC http://example.com/proxy.pac
+  ○ VPN                Corp VPN      Disconnected  (com.example.vpn)
+  ● VPN                Office IPSec  Connected  (IPSec)
+  ? VPN                unknown       (1 unrecognised service line(s))
+  ● Network ext        com.example.vpn.nwextension  activated enabled
+  ○ Network ext        com.example.old.nwextension  terminated waiting to uninstall on reboot
+  ● Managed payload    com.apple.security.root
+  ● Managed payload    com.apple.webcontent-filter
+  ● Extra CA           ca.office.example.com  Example Corp  expires 2033-06-30
+  ● Extra CA           Bare CA                expires 2030-01-05
+  ? Extra CA           unknown                (1 certificate(s) in the System keychain could not be parsed)
+    DNS                192.168.10.1        en1
+    DNS                10.0.0.2, 10.0.0.3  utun3  domain corp.example.com
+  ? Default route      unknown  (netstat exit 1)
+    Tunnels            5  (utun0 … utun4)
+  ● Firewall           on (block all)
+    TLS check          10:00:00, as seen by this process
+  ● www.google.com     LOCAL CA  ca.office.example.com
+  ○ www.apple.com      public    Apple Inc.
+  ? www.wikipedia.org  unknown   (dial tcp: i/o timeout)
+
+MANAGEMENT
+  ? MDM              unknown  (profiles exit 1)
+  ? Profiles         unknown  (system_profiler exit 1)
+  ? Managed domains  unknown  (open /Library/Managed Preferences: permission denied)
+  ● Security ext     com.example.edr.agent  endpoint_security  activated enabled
+  ○ Security ext     com.example.edr.agent  endpoint_security  terminated waiting to uninstall on reboot
+  ● Security ext     com.example.cam.ext    cmio  activated enabled

@@ -1,0 +1,509 @@
+package status
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/phspagiari/onair/internal/collect"
+	"github.com/phspagiari/onair/internal/model"
+)
+
+var update = flag.Bool("update", false, "rewrite testdata/status.golden.txt")
+
+var now = time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC)
+
+// fixedSnapshot exercises every marker and note Text can print.
+func fixedSnapshot() model.Snapshot {
+	return model.Snapshot{
+		TakenAt: now,
+		Host:    "mbp",
+		Sensors: model.SensorState{
+			Known: true,
+			Active: []model.Hold{
+				{Kind: model.KindCamera, BundleID: "com.google.Chrome", Name: "Google Chrome",
+					Since: now.Add(-84 * time.Minute), SinceKnown: true, PIDs: []int{105},
+					Via: &model.Via{Origin: "https://meet.example.com", Profile: "Work", PID: 105,
+						LastUsed: now.Add(-85 * time.Minute), Confidence: model.ConfLikely}},
+				{Kind: model.KindAudio, BundleID: "com.example.rec", Name: "Example",
+					Since: now.Add(-12 * time.Hour), SinceKnown: false, PIDs: []int{35100, 35102}},
+				{Kind: model.Kind("xyz"), BundleID: "com.example.new", Name: "Newcomer",
+					Since: now.Add(-30 * time.Second), SinceKnown: true, PIDs: []int{}},
+			},
+			History:        []model.Interval{},
+			AsOf:           now,
+			FormatFailures: 3,
+		},
+		Services: []model.Service{
+			{ID: "remote_login", Label: "Remote Login", State: model.On, Hint: "h"},
+			{ID: "screen_sharing", Label: "Screen Sharing", State: model.Off, Hint: "h"},
+			{ID: "file_sharing", Label: "File Sharing", State: model.Unknown, Hint: "h", Err: "launchctl exit 1"},
+			{ID: "remote_apple_events", Label: "Remote Apple Events", State: model.Off, Hint: "h"},
+			{ID: "airplay_receiver", Label: "AirPlay Receiver", State: model.Off, Inferred: true, Hint: "h"},
+			{ID: "bluetooth", Label: "Bluetooth", State: model.On, Detail: "discoverable", Hint: "h"},
+		},
+		Listeners: []model.Listener{
+			{Port: 7000, Bind: "*", Scope: "all", Command: "ControlCenter", PID: 1240, User: "alex"},
+			{Port: 8000, Bind: "127.0.0.1", Scope: "loopback", Command: "node", PID: 23450, User: "alex"},
+			{Port: 49152, Bind: "[::1]", Scope: "loopback", Command: "rapportd", PID: 612, User: "alex"},
+		},
+		Network:    richNetwork(),
+		Management: richManagement(),
+	}
+}
+
+func ext(category, bundle, version, name, state string, on bool) model.SystemExtension {
+	return model.SystemExtension{Category: category, TeamID: "AAAAAAAAAA", BundleID: bundle, Version: version,
+		Name: name, State: state, Enabled: on, Active: on}
+}
+
+// richNetwork has every row kind, including sources that could not be read and TLS
+// results. All data is invented.
+func richNetwork() model.Network {
+	checked := now
+	return model.Network{
+		Proxy: model.Proxy{Known: true, Enabled: true, Details: []string{"HTTPS proxy.example.com:8080", "PAC http://example.com/proxy.pac"}},
+		VPNs: []model.VPN{
+			{Name: "Corp VPN", Type: "com.example.vpn", State: "Disconnected"},
+			{Name: "Office IPSec", Type: "IPSec", State: "Connected"},
+		},
+		VPNsErr: "1 unrecognised service line(s)",
+		Extensions: []model.SystemExtension{
+			ext("network_extension", "com.example.vpn.nwextension", "3.2.1/3210", "example-vpn", "activated enabled", true),
+			ext("network_extension", "com.example.old.nwextension", "1.0/1", "oldprovider", "terminated waiting to uninstall on reboot", false),
+		},
+		ManagedPayloads: []string{"com.apple.security.root", "com.apple.webcontent-filter"},
+		CAs: []model.CACert{
+			{Subject: "ca.office.example.com", Organization: "Example Corp", NotAfter: time.Date(2033, 6, 30, 10, 0, 0, 0, time.UTC), SelfSigned: true},
+			{Subject: "Bare CA", NotAfter: time.Date(2030, 1, 5, 2, 0, 0, 0, time.UTC)},
+		},
+		CAsErr: "1 certificate(s) in the System keychain could not be parsed",
+		DNS: []model.Resolver{
+			{Nameservers: []string{"192.168.10.1"}, Interface: "en1"},
+			{Nameservers: []string{"10.0.0.2", "10.0.0.3"}, Domain: "corp.example.com", Interface: "utun3"},
+		},
+		RoutesErr:      "netstat exit 1",
+		Tunnels:        []string{"utun0", "utun1", "utun2", "utun3", "utun4"},
+		Firewall:       model.On,
+		FirewallDetail: "block all",
+		TLS: []model.TLSResult{
+			{Host: "www.google.com", LocalCA: "ca.office.example.com", IssuerOrg: "Example Corp", IssuerCN: "ca.office.example.com"},
+			{Host: "www.apple.com", IssuerOrg: "Apple Inc.", IssuerCN: "Apple Public Server RSA CA"},
+			{Host: "www.wikipedia.org", Err: "dial tcp: i/o timeout"},
+		},
+		TLSCheckedAt: &checked,
+	}
+}
+
+func richManagement() model.Management {
+	return model.Management{
+		Enrollment:        model.Enrollment{Err: "profiles exit 1"},
+		ProfilesErr:       "system_profiler exit 1",
+		ManagedDomainsErr: "open /Library/Managed Preferences: permission denied",
+		Extensions: []model.SystemExtension{
+			ext("endpoint_security", "com.example.edr.agent", "4.22/120.55", "Example Shield", "activated enabled", true),
+			ext("endpoint_security", "com.example.edr.agent", "4.21/118.20", "Example Shield", "terminated waiting to uninstall on reboot", false),
+			ext("cmio", "com.example.cam.ext", "1.0/1", "Example Camera Extension", "activated enabled", true),
+		},
+	}
+}
+
+// calmSnapshot is the documented example: a managed Mac, the TLS check not run.
+func calmSnapshot() model.Snapshot {
+	s := fixedSnapshot()
+	var profiles []model.Profile
+	for i := range 12 {
+		profiles = append(profiles, model.Profile{Name: "Profile " + string(rune('A'+i)), Identifier: "com.example.p", RemovalDisallowed: i > 0})
+	}
+	var domains []string
+	for i := range 13 {
+		domains = append(domains, "com.example.d"+string(rune('a'+i)))
+	}
+	s.Network = model.Network{
+		Proxy:           model.Proxy{Known: true, Details: []string{}},
+		VPNs:            []model.VPN{{Name: "Corp VPN", Type: "com.example.vpn", State: "Disconnected"}},
+		Extensions:      []model.SystemExtension{ext("network_extension", "com.example.vpn.nwextension", "3.2.1/3210", "example-vpn", "activated enabled", true)},
+		ManagedPayloads: []string{"com.apple.webcontent-filter"},
+		CAs:             []model.CACert{{Subject: "ca.office.example.com", Organization: "Example Corp", NotAfter: time.Date(2033, 6, 30, 10, 0, 0, 0, time.UTC)}},
+		DNS:             []model.Resolver{{Nameservers: []string{"192.168.10.1"}, Interface: "en1"}},
+		Routes:          []model.Route{{Gateway: "192.168.10.1", Interface: "en1"}},
+		Tunnels:         []string{"utun0", "utun1", "utun2", "utun3", "utun4"},
+		Firewall:        model.Off,
+	}
+	s.Management = model.Management{
+		Enrollment:     model.Enrollment{Known: true, Enrolled: true, UserApproved: true, Server: "mdm.example.com"},
+		Profiles:       profiles,
+		ManagedDomains: domains,
+		Extensions:     []model.SystemExtension{ext("endpoint_security", "com.example.edr.agent", "4.22/120.55", "Example Shield", "activated enabled", true)},
+	}
+	return s
+}
+
+func text(t *testing.T, s model.Snapshot) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := Text(&b, s, now); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func TestTextGolden(t *testing.T) {
+	cases := []struct {
+		name string
+		snap model.Snapshot
+		path string
+	}{
+		{"every row kind, unknown states and TLS results", fixedSnapshot(), "testdata/status.golden.txt"},
+		{"managed Mac, TLS check not run", calmSnapshot(), "testdata/status_notls.golden.txt"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := text(t, c.snap)
+			if *update {
+				if err := os.WriteFile(c.path, []byte(got), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(c.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != string(want) {
+				t.Errorf("text differs from %s\n--- got ---\n%s\n--- want ---\n%s", c.path, got, want)
+			}
+		})
+	}
+}
+
+// The NETWORK and MANAGEMENT sections of the documented example, character for character.
+const notlsExample = `NETWORK
+  ○ System proxy     none
+  ○ VPN              Corp VPN  Disconnected  (com.example.vpn)
+  ● Network ext      com.example.vpn.nwextension  activated enabled
+  ● Managed payload  com.apple.webcontent-filter
+  ● Extra CA         ca.office.example.com  Example Corp  expires 2033-06-30
+    DNS              192.168.10.1  en1
+    Default route    192.168.10.1  en1
+    Tunnels          5  (utun0 … utun4)
+  ○ Firewall         off
+    TLS check        not run (use --tls)
+
+MANAGEMENT
+  ● MDM              enrolled, user approved, not DEP  mdm.example.com
+    Profiles         12  (11 not removable)
+    Managed domains  13
+  ● Security ext     com.example.edr.agent  endpoint_security  activated enabled
+`
+
+func TestTextMatchesTheDocumentedExample(t *testing.T) {
+	got := text(t, calmSnapshot())
+	if !strings.HasSuffix(got, "\n"+notlsExample) {
+		t.Errorf("output does not end with the documented example\n--- got ---\n%s\n--- want suffix ---\n%s", got, notlsExample)
+	}
+	if !strings.Contains(got, "LISTENERS") || strings.Index(got, "LISTENERS") > strings.Index(got, "NETWORK") {
+		t.Errorf("NETWORK must come after LISTENERS:\n%s", got)
+	}
+}
+
+func TestTextTLSResultsBlock(t *testing.T) {
+	got := text(t, fixedSnapshot())
+	for _, want := range []string{
+		"    TLS check          10:00:00, as seen by this process\n",
+		"  ● www.google.com     LOCAL CA  ca.office.example.com\n",
+		"  ○ www.apple.com      public    Apple Inc.\n",
+		"  ? www.wikipedia.org  unknown   (dial tcp: i/o timeout)\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %q\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "use --tls") {
+		t.Errorf("the --tls hint belongs to the not-run row only:\n%s", got)
+	}
+}
+
+func TestTextNeverSaysIntercepted(t *testing.T) {
+	for _, s := range []model.Snapshot{fixedSnapshot(), calmSnapshot()} {
+		if got := text(t, s); strings.Contains(strings.ToLower(got), "intercept") {
+			t.Errorf("output uses the word intercept:\n%s", got)
+		}
+	}
+}
+
+func TestTextViaOnHoldLine(t *testing.T) {
+	got := text(t, fixedSnapshot())
+	want := "com.google.Chrome  pid 105  via likely meet.example.com · profile Work\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("output lacks %q\n%s", want, got)
+	}
+	// A hold without Via has no "via" text.
+	if strings.Count(got, "  via ") != 1 {
+		t.Errorf("want exactly one via:\n%s", got)
+	}
+
+	s := fixedSnapshot()
+	s.Sensors.Active[0].Via = &model.Via{Origin: "https://meet.example.com", Profile: "Work", LastUsed: now.Add(-85 * time.Minute), Confidence: model.ConfLastUsed}
+	want = "pid 105  via last site to use it: meet.example.com at 08:35 · profile Work\n"
+	if got := text(t, s); !strings.Contains(got, want) {
+		t.Errorf("output lacks %q\n%s", want, got)
+	}
+}
+
+func TestTextNamesTheHolderAmongSeveralPIDs(t *testing.T) {
+	s := fixedSnapshot()
+	s.Sensors.Active[0].PIDs = []int{105, 2001}
+	if got := text(t, s); !strings.Contains(got, "com.google.Chrome  pids 105, 2001") {
+		t.Errorf("without a holder:\n%s", got)
+	}
+	s.Sensors.Active[0].HolderPID = 2001
+	if got := text(t, s); !strings.Contains(got, "com.google.Chrome  pid 2001 (also: 105)") {
+		t.Errorf("with a holder:\n%s", got)
+	}
+}
+
+func TestTextViaFollowsTheSnapshotTimeZone(t *testing.T) {
+	zzt := time.FixedZone("ZZT", -7*3600)
+	s := fixedSnapshot()
+	s.TakenAt = now.In(zzt)
+	s.Sensors.Active[0].Via = &model.Via{Origin: "https://meet.example.com", LastUsed: now.Add(-85 * time.Minute), Confidence: model.ConfLastUsed}
+	if got := text(t, s); !strings.Contains(got, "via last site to use it: meet.example.com at 01:35\n") {
+		t.Errorf("want the time in the snapshot's zone:\n%s", got)
+	}
+}
+
+func TestTextSections(t *testing.T) {
+	idle := func() model.Snapshot {
+		s := fixedSnapshot()
+		s.Sensors = model.SensorState{Known: true, Active: []model.Hold{}, History: []model.Interval{}}
+		return s
+	}
+	cases := []struct {
+		name   string
+		mutate func(*model.Snapshot)
+		want   []string
+		absent []string
+	}{
+		{
+			name:   "idle sensors list every known kind",
+			mutate: func(s *model.Snapshot) { *s = idle() },
+			want: []string{
+				"  ○ Camera        —\n",
+				"  ○ Microphone    —\n",
+				"  ○ Screen        —\n",
+				"  ○ System audio  —\n",
+			},
+			absent: []string{"log format changed"},
+		},
+		{
+			name: "sensors unknown with error",
+			mutate: func(s *model.Snapshot) {
+				s.Sensors = model.SensorState{Err: "log show: exit code 1"}
+			},
+			want:   []string{"SENSORS\n  ? unknown  (log show: exit code 1)\n\nSHARING"},
+			absent: []string{"○ Camera"},
+		},
+		{
+			name: "log format drift with no events still warns",
+			mutate: func(s *model.Snapshot) {
+				s.Sensors = model.SensorState{FormatFailures: 2}
+			},
+			want: []string{"SENSORS\n  ? unknown\n  ! log format changed? (2 unparsed lines)\n\nSHARING"},
+		},
+		{
+			name:   "sensors unknown without error",
+			mutate: func(s *model.Snapshot) { s.Sensors = model.SensorState{} },
+			want:   []string{"SENSORS\n  ? unknown\n\nSHARING"},
+		},
+		{
+			name:   "hold with no running process",
+			mutate: func(s *model.Snapshot) {},
+			want:   []string{"com.example.new    no process found\n"},
+		},
+		{
+			name:   "hold with several pids",
+			mutate: func(s *model.Snapshot) {},
+			want:   []string{"com.example.rec    pids 35100, 35102\n"},
+		},
+		{
+			name:   "unknown kind shown raw",
+			mutate: func(s *model.Snapshot) {},
+			want:   []string{"● xyz"},
+		},
+		{
+			name: "format failures line",
+			mutate: func(s *model.Snapshot) {
+				s.Sensors.FormatFailures = 1
+			},
+			want: []string{"  ! log format changed? (1 unparsed lines)\n"},
+		},
+		{
+			name: "process list unavailable renders pids unknown, not no process",
+			mutate: func(s *model.Snapshot) {
+				for i := range s.Sensors.Active {
+					s.Sensors.Active[i].PIDs = []int{}
+					s.Sensors.Active[i].Via = nil // with the PIDs unknown, collect attaches no site
+				}
+				s.Sensors.PIDsErr = "ps: exit status 1\nsecond line"
+			},
+			want: []string{
+				"com.example.new    pids unknown\n",
+				"com.google.Chrome  pids unknown\n",
+				"  ! process list unavailable (ps: exit status 1)\n\nSHARING",
+			},
+			absent: []string{"no process found", "second line"},
+		},
+		{
+			name:   "no pids error prints no extra line",
+			mutate: func(s *model.Snapshot) {},
+			absent: []string{"process list unavailable", "pids unknown"},
+		},
+		{
+			name:   "listeners complete drops the note",
+			mutate: func(s *model.Snapshot) { s.ListenersComplete = true },
+			want:   []string{"\nLISTENERS\n"},
+			absent: []string{"own processes only"},
+		},
+		{
+			name:   "listeners error",
+			mutate: func(s *model.Snapshot) { s.Listeners = []model.Listener{}; s.ListenersErr = "lsof: exit status 2" },
+			want:   []string{"  ? unknown  (lsof: exit status 2)\n"},
+		},
+		{
+			name:   "no listeners",
+			mutate: func(s *model.Snapshot) { s.Listeners = []model.Listener{} },
+			want:   []string{"  none\n"},
+		},
+		{
+			name:   "not enrolled",
+			mutate: func(s *model.Snapshot) { s.Management.Enrollment = model.Enrollment{Known: true} },
+			want:   []string{"  ○ MDM              not enrolled\n"},
+		},
+		{
+			name:   "unknown enrollment",
+			mutate: func(s *model.Snapshot) {},
+			want:   []string{"  ? MDM              unknown  (profiles exit 1)\n"},
+		},
+		{
+			name: "unknown proxy and firewall",
+			mutate: func(s *model.Snapshot) {
+				s.Network.Proxy = model.Proxy{Err: "scutil exit 1"}
+				s.Network.Firewall, s.Network.FirewallErr = model.Unknown, "unrecognised socketfilterfw output"
+			},
+			want: []string{
+				"  ? System proxy       unknown  (scutil exit 1)\n",
+				"  ? Firewall           unknown  (unrecognised socketfilterfw output)\n",
+			},
+		},
+		{
+			name:   "errors sit next to the data they qualify",
+			mutate: func(s *model.Snapshot) {},
+			want: []string{
+				"  ○ VPN                Corp VPN      Disconnected  (com.example.vpn)\n" +
+					"  ● VPN                Office IPSec  Connected  (IPSec)\n" +
+					"  ? VPN                unknown       (1 unrecognised service line(s))\n",
+				"  ● Extra CA           Bare CA                ",
+				"  ? Extra CA           unknown                (1 certificate(s) in the System keychain could not be parsed)\n",
+				"  ? Default route      unknown  (netstat exit 1)\n",
+			},
+			absent: []string{"○ VPN                none", "○ Extra CA           none"},
+		},
+		{
+			name: "empty successful lists say none",
+			mutate: func(s *model.Snapshot) {
+				s.Network = model.Network{Proxy: model.Proxy{Known: true}, Firewall: model.Off}
+				s.Management = model.Management{Enrollment: model.Enrollment{Known: true}}
+			},
+			want: []string{
+				"○ VPN              none\n", "○ Network ext      none\n", "○ Managed payload  none\n", "○ Extra CA         none\n",
+				"○ DNS              none\n", "○ Default route    none\n", "○ Tunnels          none\n",
+				"○ Profiles         none\n", "○ Managed domains  none\n", "○ Security ext     none\n",
+			},
+		},
+		{
+			name: "management lists are counts, not rows",
+			mutate: func(s *model.Snapshot) {
+				s.Management.ProfilesErr, s.Management.ManagedDomainsErr = "", ""
+				s.Management.Profiles = []model.Profile{{Name: "a", PayloadTypes: []string{"x"}}, {Name: "b", RemovalDisallowed: true}}
+				s.Management.ManagedDomains = []string{"com.example.one", "com.example.two", "com.example.three"}
+			},
+			want:   []string{"  Profiles         2  (1 not removable)\n", "  Managed domains  3\n"},
+			absent: []string{"com.example.one"},
+		},
+		{
+			name:   "service error",
+			mutate: func(s *model.Snapshot) {},
+			want: []string{
+				"? File Sharing",
+				"unknown  (launchctl exit 1)\n",
+				"off (inferred)\n",
+				"on (discoverable)\n",
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := fixedSnapshot()
+			c.mutate(&s)
+			got := text(t, s)
+			for _, w := range c.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("output lacks %q\n%s", w, got)
+				}
+			}
+			for _, a := range c.absent {
+				if strings.Contains(got, a) {
+					t.Errorf("output contains %q\n%s", a, got)
+				}
+			}
+		})
+	}
+}
+
+func TestTextNoTrailingSpaces(t *testing.T) {
+	for i, line := range strings.Split(text(t, fixedSnapshot()), "\n") {
+		if strings.TrimRight(line, " ") != line {
+			t.Errorf("line %d has trailing spaces: %q", i+1, line)
+		}
+	}
+}
+
+func TestJSONRoundTrip(t *testing.T) {
+	in := fixedSnapshot()
+	var b bytes.Buffer
+	if err := JSON(&b, in); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	if !strings.HasSuffix(out, "}\n") || !strings.Contains(out, "\n  \"sensors\": {") {
+		t.Errorf("want two-space indent and trailing newline:\n%s", out)
+	}
+	var back model.Snapshot
+	if err := json.Unmarshal(b.Bytes(), &back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back, in) {
+		t.Errorf("round trip differs:\n got %+v\nwant %+v", back, in)
+	}
+}
+
+func TestJSONEmptySlicesPrintAsArrays(t *testing.T) {
+	s := model.Snapshot{
+		Sensors:   model.SensorState{Active: []model.Hold{}, History: []model.Interval{}},
+		Services:  []model.Service{},
+		Listeners: []model.Listener{},
+	}
+	collect.EmptySlices(&s) // what collect.Snapshot does for the network and management fields before status sees them
+	var b bytes.Buffer
+	if err := JSON(&b, s); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "null") {
+		t.Errorf("JSON contains null:\n%s", b.String())
+	}
+}
