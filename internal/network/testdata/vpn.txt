@@ -1,0 +1,5 @@
+Available network connection services in the current set (*=enabled):
+* (Disconnected)   AAAAAAAA-0000-4000-8000-000000000001 VPN (com.example.vpn) "Corp VPN"   [VPN:com.example.vpn]
+* (Connected)      AAAAAAAA-0000-4000-8000-000000000002 VPN (com.example.tunnel) "Lab Tunnel"   [VPN:com.example.tunnel]
+* (Disconnected)   11111111-2222-3333-4444-555555555555 VPN (IPSec) "Office IPSec"   [VPN:IPSec]
+this line is ignored

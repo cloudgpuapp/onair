@@ -1,0 +1,3 @@
+Available network connection services in the current set (*=enabled):
+* (Disconnected)   22222222-3333-4444-5555-666666666666 IPSec "Office IPSec"   [IPSec]
+* (Connected)      33333333-4444-5555-6666-777777777777 PPP --> Ethernet --> L2TP "Branch L2TP"   [PPP:L2TP]

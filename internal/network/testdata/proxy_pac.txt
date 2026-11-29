@@ -1,0 +1,5 @@
+<dictionary> {
+  FTPPassive : 1
+  ProxyAutoConfigEnable : 1
+  ProxyAutoConfigURLString : http://pac.example.com/proxy.pac
+}

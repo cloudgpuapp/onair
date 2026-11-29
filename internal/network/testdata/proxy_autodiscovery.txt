@@ -1,0 +1,4 @@
+<dictionary> {
+  FTPPassive : 1
+  ProxyAutoDiscoveryEnable : 1
+}
