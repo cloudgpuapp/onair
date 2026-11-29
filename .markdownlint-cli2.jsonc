@@ -1,0 +1,30 @@
+{
+  // Prose in this repository is read in a terminal and on GitHub. Rules that
+  // would force awkward rewrites are off; everything else stays on.
+  "config": {
+    "default": true,
+
+    // Line length. Prose is hand-wrapped, and tables, badge URLs and sample
+    // output carry long lines that cannot be broken.
+    "MD013": false,
+
+    // Inline HTML. A centred README hero cannot be written in Markdown.
+    "MD033": false,
+
+    // Duplicate headings. CHANGELOG.md repeats Added / Changed / Fixed under
+    // every version, which is what Keep a Changelog prescribes; only
+    // siblings under the same parent need to be unique.
+    "MD024": { "siblings_only": true },
+
+    // Table pipe alignment. Tables are aligned for reading in a plain editor;
+    // MD060 wants one canonical spacing style and would reflow every table.
+    "MD060": false,
+
+    // First line must be an h1. A centred README hero is a <div>, and the
+    // issue and PR templates are form fragments rather than documents.
+    "MD041": false
+  },
+  "globs": ["**/*.md"],
+  // THIRD_PARTY_NOTICES.md is generated and carries licence text verbatim.
+  "ignores": ["node_modules/**", "dist/**", "THIRD_PARTY_NOTICES.md"]
+}

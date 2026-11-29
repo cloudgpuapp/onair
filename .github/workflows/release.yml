@@ -1,0 +1,67 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+# Read-only by default; only the job that creates the release can write.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: go test
+        run: go test -race ./...
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      # The tag reaches the script through the environment, never by
+      # interpolation into it.
+      - name: build and package
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          mkdir -p dist
+          for arch in arm64 amd64; do
+            name="onair_${version}_darwin_${arch}"
+            stage="dist/${name}"
+            mkdir -p "${stage}"
+            GOOS=darwin GOARCH="${arch}" CGO_ENABLED=0 \
+              go build -trimpath -ldflags "-s -w -X main.version=${TAG}" -o "${stage}/onair" .
+            cp LICENSE THIRD_PARTY_NOTICES.md README.md "${stage}/"
+            tar -C "${stage}" -czf "dist/${name}.tar.gz" onair LICENSE THIRD_PARTY_NOTICES.md README.md
+            rm -rf "${stage}"
+          done
+          (cd dist && sha256sum *.tar.gz > checksums.txt)
+          cat dist/checksums.txt
+
+      # --verify-tag makes gh fail rather than create a tag when the pushed
+      # one is missing. The release must not exist before the tag is pushed:
+      # create fails when a release for the tag already exists.
+      - name: create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "${TAG}" \
+            --verify-tag \
+            --generate-notes \
+            --title "${TAG}" \
+            dist/*.tar.gz dist/checksums.txt

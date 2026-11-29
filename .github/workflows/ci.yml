@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: go test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v5
+
+      # The floor is whatever go.mod declares, so the README's "Go 1.24+" is a
+      # tested claim rather than an assertion.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      # A dependency bump must come with its licence notices. One OS is enough.
+      - name: third-party notices are current
+        if: matrix.os == 'ubuntu-latest'
+        run: bash scripts/third-party-notices.sh --check
+
+      # The tool only works on macOS, but the collectors shell out through one
+      # runner seam and the parsers are pure, so the suite runs on Linux too.
+      - name: go test
+        run: go test -race ./...
+
+  docs:
+    name: markdown + workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Pinned: markdownlint ships new rules in minor releases, and a new rule
+      # landing on a Tuesday should not fail an unrelated pull request.
+      - name: markdownlint
+        uses: DavidAnson/markdownlint-cli2-action@v24.2.0
+
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+        run: |
+          set -euo pipefail
+          base="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}"
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -O "${base}/${archive}"
+          curl -sSfL -O "${base}/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+          # Verify the archive against the checksums the release publishes (this
+          # catches a corrupted or truncated download).
+          grep -F " ${archive}" "actionlint_${ACTIONLINT_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "${archive}" actionlint
+          ./actionlint -color
