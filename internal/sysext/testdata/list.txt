@@ -1,0 +1,8 @@
+3 extension(s)
+--- com.apple.system_extension.network_extension (Go to 'System Settings > General > Login Items & Extensions > Network Extensions' to modify these system extension(s))
+enabled	active	teamID	bundleID (version)	name	[state]
+*	*	AAAAAAAAAA	com.example.vpn.nwextension (3.2.1/3210)	example-vpn	[activated enabled]
+--- com.apple.system_extension.endpoint_security (Go to 'System Settings > General > Login Items & Extensions > Endpoint Security Extensions' to modify these system extension(s))
+enabled	active	teamID	bundleID (version)	name	[state]
+		BBBBBBBBBB	com.example.edr.agent (4.21/118.20)	Example Shield	[terminated waiting to uninstall on reboot]
+*	*	BBBBBBBBBB	com.example.edr.agent (4.22/120.55)	Example Shield	[activated enabled]

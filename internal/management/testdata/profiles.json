@@ -1,0 +1,7 @@
+{"SPConfigurationProfileDataType":[{"_name":"spconfigprofile_section_deviceconfigprofiles","_items":[
+  {"_name":"Example VPN","spconfigprofile_organization":"Example Corp",
+   "spconfigprofile_profile_identifier":"com.example.mdm.vpn","spconfigprofile_RemovalDisallowed":"yes",
+   "spconfigprofile_install_date":"Tuesday, February 3, 2026 at 04:05:06 Coordinated Universal Time (2026-02-03 04:05:06 +0000)",
+   "_items":[{"_name":"com.apple.vpn.managed.applayer","spconfigprofile_payload_identifier":"x"},
+             {"_name":"com.apple.security.pem","spconfigprofile_payload_identifier":"y"}]}
+]}]}
