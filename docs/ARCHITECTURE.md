@@ -1,0 +1,376 @@
+# Architecture
+
+How onair is put together, and why each piece is shaped the way it is. The
+[README](../README.md) is the tour; this is the part you read before changing
+something.
+
+## The one-sentence version
+
+Every fact on screen comes from a system command run by absolute path through
+one runner, or from a file read through an injected reader; a pure parser turns
+that text into a model, and one shared row layer decides the wording, so the
+live view and `onair status` cannot disagree and the whole suite runs without a
+Mac.
+
+## Packages and data flow
+
+```mermaid
+flowchart LR
+    subgraph OS["macOS (as your user, no sudo)"]
+        log["/usr/bin/log"]
+        cmds["ps · lsof · launchctl · system_profiler<br/>scutil · netstat · ifconfig · socketfilterfw<br/>security · profiles · systemextensionsctl"]
+        files["Info.plist · Managed Preferences names<br/>browser Local State / Preferences"]
+    end
+    runner["internal/runner<br/>Runner (Exec · Fake)"]
+    log --> runner
+    cmds --> runner
+    sensors["internal/sensors<br/>parse · Log · Reduce"]
+    procs["internal/procs<br/>bundle id → PIDs"]
+    browser["internal/browser<br/>holder · site"]
+    others["internal/listeners · services<br/>sysext · management · network"]
+    runner --> sensors & procs & browser & others
+    files --> procs & browser & others
+    collect["internal/collect<br/>model.Snapshot"]
+    sensors & procs & browser & others --> collect
+    rows["internal/rows<br/>Network · Management rows"]
+    collect --> rows
+    status["internal/status<br/>text · JSON"]
+    tui["internal/tui<br/>Live · Network · Management"]
+    rows --> status & tui
+    collect --> status
+    sensors & procs & browser & others --> tui
+```
+
+| Package | Owns |
+|---|---|
+| `main.go` | Argument handling, the platform guard, wiring the real runner and readers |
+| `internal/runner` | `Runner`, the only place `os/exec` is imported; `Exec` (real) and `Fake` (tests) |
+| `internal/sensors` | Control Center's log lines → events → an ordered log → who holds what |
+| `internal/procs` | A bundle id → the PIDs running it |
+| `internal/browser` | Which Chromium instance holds a sensor, and the likely site |
+| `internal/listeners` | Listening TCP ports, from `lsof -F` |
+| `internal/services` | Remote Login, Screen Sharing, File Sharing, Remote Apple Events, Bluetooth, AirPlay Receiver |
+| `internal/sysext` | System extensions, from `systemextensionsctl list` |
+| `internal/management` | MDM enrollment, configuration profiles, managed preference domains |
+| `internal/network` | Proxy, VPN, DNS, routes, tunnels, firewall, extra CAs, managed payloads, and the TLS check |
+| `internal/collect` | Runs every collector once and assembles a `model.Snapshot` |
+| `internal/rows` | The Network and Management rows, with all of their wording |
+| `internal/status` | `onair status` as text or JSON |
+| `internal/tui` | The live view: a Bubble Tea model over the same collectors |
+| `internal/model` | Shared types; no logic beyond kind labels |
+| `internal/format` | Durations and the "to drop" strings |
+
+`collect` and the live view call the same collectors. `status` runs them once;
+the live view runs each on its own cadence.
+
+## The runner seam
+
+`runner.Runner` has three methods: `Run` (wait for a command), `RunStdin` (the
+same, with bytes on stdin, used only for `/usr/bin/pbcopy`) and `Stream` (start
+a command and read its stdout, used only for `log stream`). A non-zero exit is
+not an error: it comes back as `Result.ExitCode`, because several sources
+encode state in the exit code. An error means the command could not start, or
+timed out.
+
+Collectors depend on the interface; tests hand them `runner.Fake`, which
+answers by exact command line. That one seam is why the suite runs on Linux:
+nothing in a test ever reaches a real `log`, `lsof` or `ps`.
+
+Every path is a constant in the package that uses it, never looked up on
+`PATH`, and never passed to a shell. Adding a source means adding a constant
+here and a line to the list in [SECURITY.md](../SECURITY.md).
+
+## Sources and how each is parsed
+
+Parsers are pure functions over text. Each returns rows, or an error that the
+view renders as `unknown`. None of them guesses.
+
+| Source | Command | Parsing rule |
+|---|---|---|
+| Sensor holders | `log show --last <n>m --style ndjson --predicate …` and `log stream` with the same predicate | Only `timestamp` and `eventMessage` are read. See [Sensors](#sensors-an-event-log-and-a-reduce) |
+| Processes | `ps -axo pid=,comm=` | A pid, one space, the executable path (which may contain spaces) |
+| Sharing services | `launchctl print system/<label>` | Exit 0 is on, 113 is off, anything else is unknown. Labels: `com.openssh.sshd`, `com.apple.screensharing`, `com.apple.smbd`, `com.apple.AEServer` |
+| Bluetooth | `system_profiler SPBluetoothDataType -json` | Power state, and discoverability as a detail |
+| AirPlay Receiver | none | On when Control Center listens on TCP 7000. Off is shown as `off (inferred)` |
+| Listeners | `lsof +c 0 -nP -iTCP -sTCP:LISTEN -F pcLPtn` | Field output; IPv4 and IPv6 sockets of one (pid, port, scope) merge into one row |
+| System extensions | `systemextensionsctl list` | The table, one extension per row under its category: enabled, active, team id, bundle id and version, name, state |
+| Enrollment | `profiles status -type enrollment` | The `MDM enrollment`, `Enrolled via DEP` and `MDM server` lines; without a recognisable `MDM enrollment` line the state is unknown |
+| Profiles | `system_profiler SPConfigurationProfileDataType -json` | Name, organisation, identifier, install date, payload types, whether removal is disallowed |
+| Managed domains | Directory listing of `/Library/Managed Preferences` | File names only, never contents |
+| Proxy | `scutil --proxy` | `Key : value` lines; HTTP, HTTPS, SOCKS, PAC URL and auto-discovery |
+| VPN services | `scutil --nc list` | One service per line: state, type, name. A line that does not fit is counted and shown as unknown |
+| DNS | `scutil --dns` | Resolvers with nameservers, domain and interface, de-duplicated |
+| Default route | `netstat -rn -f inet` | The `default` rows: gateway and interface |
+| Tunnels | `ifconfig -l` | Interfaces named `utun`, `ipsec`, `ppp`, `tun` or `tap`, shown as a count and first … last |
+| Firewall | `socketfilterfw --getglobalstate` | On, off, or on with block-all |
+| Extra CAs | `security find-certificate -a -p /Library/Keychains/System.keychain` | PEM blocks; only certificates with `IsCA`; blocks Go cannot parse are counted, and the list is marked incomplete |
+
+The traffic-path filter keeps every `network_extension`, and any other system
+extension whose name or bundle id contains `proxy`, `vpn`, `filter`, `tunnel`
+or `dns`: macOS can list a per-app proxy under `endpoint_security`. Managed
+payloads are the profile payload types that can change where traffic goes or
+what is trusted (`com.apple.webcontent-filter`, the managed VPN, DNS and proxy
+types, `com.apple.relay.managed`, and the certificate payloads).
+
+Each command has its own timeout, and one slow or failed source never blocks
+or blanks the others:
+
+| Timeout | Commands |
+|---|---|
+| 5 s | `ps` (both uses), `lsof`, `launchctl print`, `systemextensionsctl list`, `profiles status -type enrollment`, `scutil`, `netstat`, `ifconfig`, `socketfilterfw`, `pbcopy`, and each TLS dial |
+| 10 s | `security find-certificate` (the System keychain) |
+| 15 s | `system_profiler SPBluetoothDataType` |
+| 20 s | `system_profiler SPConfigurationProfileDataType` |
+| 60 s | `log show` (the sensor backfill) |
+
+After a command is killed, the runner waits at most one more second for its I/O
+to drain. The `log stream` child has no timeout, since it is meant to run for
+the life of the program; shutdown waits up to two seconds for it to be reaped.
+
+## Sensors: an event log and a reduce
+
+Control Center writes one line per change in the set of sensor holders, in the
+unified log under subsystem `com.apple.controlcenter`, category
+`sensor-indicators`:
+
+```text
+Sorted active attributions from SystemStatus update: [[cam] Example Video (com.example.video), [mic] Example Video (com.example.video)]
+Sorted active attributions from SystemStatus update: []
+```
+
+**Parsing.** An entry is `[kind] name (bundle id)`, entries are separated by a
+comma and a space, and the bundle id is the last parenthesised group of its entry, because a
+display name can contain parentheses and commas. A bundle id appears in the text the
+`c` key copies, so a stored one holds only letters, digits, dot, underscore, hyphen and
+`?`: every other character becomes `?` and an empty id becomes `?`. Such an entry is
+kept, so the holder still shows, and the parsed event is marked `Repaired`: its line
+counts as one format failure, added to the same count as a malformed line (`ParseAll`
+for a backfill, the stream reader for the live feed, then `FormatFailures`), so the
+`log format changed?` warning shows. Display names go through `format.Clean`. A line
+that carries the
+prefix but does not parse is *malformed*, which is counted separately from a
+line that is simply not a sensor line: malformed lines raise the
+`log format changed?` warning. The kinds seen are `cam`, `mic`, `scr` and
+`aud`; any other kind is kept and shown raw, never dropped.
+
+**The log.** Events are kept in `sensors.Log`, ordered by timestamp,
+de-duplicated on (timestamp, message) and capped at 20,000 events. The
+backfills and the stream all merge into it, in any order.
+
+**The reduce.** Because every line is the complete active set, state is never
+updated incrementally. `sensors.Reduce` folds the whole log, keyed by
+(kind, bundle id): a key appearing opens a hold at that event's time, a key
+disappearing closes it into a history interval. A key present in the very
+first event of the log started before the window, so its start is unknown and
+it renders as `≥ 12h 0m`, never as an exact time. History keeps the 200 most
+recent closed intervals. An empty log is `unknown`, not idle.
+
+**Startup.** Reading twelve hours of log takes seconds, so the live view never
+waits for it. It starts `log stream`, whose first line is already the full
+current set, together with a 10-minute backfill for recent start times and
+the full backfill for history. The Sensors panel says `loading history…` until
+the long one returns. If the stream exits, it restarts after 1, 2, 5, then 30
+seconds, and the panel says `stream down, retrying`. `onair status` runs one
+backfill, one hour by default.
+
+## From a bundle id to a process
+
+macOS attributes a sensor to an application's bundle id. `procs` lists
+processes with `ps`, walks each executable up to the **nearest** enclosing
+`.app`, `.appex`, `.systemextension` or `.xpc`, and reads that bundle's
+`CFBundleIdentifier`, but only when the executable sits directly in the
+bundle's `Contents/MacOS/`. Helpers and crash handlers nested inside an
+application do not inherit its id. This matters because the PIDs feed a `kill`
+hint: a browser helper must never resolve to the browser.
+
+Resolution runs when the set of holders changes and on refresh, and the
+bundle reads are cached per bundle directory.
+
+When several processes share the holder's bundle id, onair cannot tell which
+one holds the sensor, so the hint lists them all
+(`3 processes share com.example.app: 101, 102, 103 — kill the one you mean`)
+instead of naming one. The one exception is a holder found by elimination.
+
+## Browser holders by elimination
+
+Two Chromium instances (two user-data directories) share one bundle id. A
+Chromium browser captures the camera in a utility child process running the
+video-capture service, and the microphone in one running the audio service.
+`browser.CaptureCandidates` lists the instances that have such a direct child.
+That helper can linger after capture ends, so its presence does not prove an
+instance is capturing; its absence proves an instance is not. When elimination
+leaves exactly one instance, it becomes `HolderPID` and the `kill` hint names
+it. Zero or several candidates, or any error, and no instance is named.
+
+The premise is that the capture service is a direct child of the browser's main
+process. It has been confirmed on Google Chrome only; a build that captures
+in-process, next to an instance with a lingering helper, would get the wrong
+hint.
+
+## Site attribution and its labels
+
+Chromium records, per profile and per site, when a media permission was last
+used: `profile.content_settings.exceptions.media_stream_camera` (or
+`media_stream_mic`) in each profile's `Preferences`, with profile names from
+`Local State`. `browser.Attribute` reads only those entries, takes the allowed
+ones with a `last_used` time, and returns the newest:
+
+| Label | When |
+|---|---|
+| `likely <site>` | The hold's start is known, the record is no more than two minutes older than it, and exactly one instance has such a record |
+| `last site to use it: <site> at <time>` | Every other case with a record |
+| nothing | No record, an unreadable file, or a kind other than camera and microphone |
+
+When elimination has picked a holder, the site is read from that instance's
+data directory only, so a site is never shown beside a holder it cannot belong
+to. The live view re-resolves the instances and re-reads the records every 30
+seconds while a browser holds a sensor.
+
+The `Preferences` file holds about a hundred exception categories whose entries
+do not share a shape, so it is walked as raw JSON and only the one category is
+decoded, entry by entry. A typed decode of the whole document fails on the
+first category it does not expect and hides every site.
+
+## The row model
+
+The Network and Management sections are built once, in `internal/rows`, as
+titled sections of rows. A row has a marker (`●` on, `○` off, `?` unknown, or
+none), one to three cells, up to three detail lines for the Selected strip,
+and an optional hint. `onair status` prints those rows as text; the live view
+lays out the same rows in columns. Wording changes in one place and both
+outputs follow. A source that could not be read becomes a `?` row with its
+error; a list is `none` only when it was read and is empty.
+
+The Live view's own panels (sensors, sharing, listeners) are drawn from the
+model directly, with the shared strings in `internal/format`.
+
+## The TLS check
+
+`network.DialChain` is the only function in the project that opens a network
+connection. It dials `host:443` with the host as SNI and verification off
+(the point is to read what is presented, including a chain that is not
+publicly trusted), takes the peer certificates and closes without sending
+application data. `CheckTLS` runs it for the four hosts in parallel and marks
+a result `LOCAL CA <name>` when a certificate in the chain is byte-equal to a
+System-keychain CA, or names it as issuer and its signature verifies against
+it. A chain signed with SHA-1 or MD5 is matched on the issuer name, because Go
+will not verify those signatures. When the keychain could only be read in part,
+a result with no match is `unknown`, since "no match" proves nothing against an
+incomplete list.
+
+`collect.RunTLSCheck` is the single entry point: the `t` key and
+`status --tls` both go through it.
+
+## Display safety
+
+Many of the strings onair shows were chosen by someone else: an application's name,
+a profile's name, a certificate's issuer (copied from whatever chain a server or a
+machine in the middle presents). A terminal acts on control characters, so every such
+string passes through `format.Clean` before it is displayed: C0 controls, DEL and C1
+controls become spaces, and invalid UTF-8 becomes U+FFFD. The filter is applied at a
+few choke points rather than at every use:
+
+- `internal/rows` cleans every cell, detail line and hint it returns (`cleanSections`,
+  `cleanRows`), so `status` and the live view, which share those rows, are covered by
+  one change. It cleans copies, never the snapshot.
+- `internal/status` cleans each value as it enters a line, and `Text` cleans the finished
+  text line by line once more as a backstop.
+- `internal/tui` cleans the Selected strip (`selection`), error text (`firstLine`, notes),
+  the host in the header, and the names, sites and listener columns where a row is built.
+  Frames cannot be cleaned as a whole, because Lip Gloss legitimately adds escape
+  sequences of its own.
+- `format.ViaText` cleans a browser site and profile; the sensor parser cleans display
+  names.
+
+A bundle id that the parser repaired (it holds a `?`) is not resolved: it gets no
+process lookup (`AttachPIDs`), no holder or site attribution (`AttachVia`), the
+processes column says `processes not looked up (unusual bundle id)`, and the "to drop"
+text says the bundle id contains unusual characters and suggests no process
+(`format.DropSensor`). Two different odd ids that repair to the same string are
+indistinguishable afterwards and merge into one holder in the reduce.
+
+Text onair prints to stderr (the error after the live view exits, flag errors, a failed
+write) goes through the same filter (`errText` in `main.go`).
+
+JSON output is not filtered, so the data stays faithful: the encoder escapes the C0
+controls and `status.JSON` escapes DEL and the C1 range, which the encoder writes raw.
+
+## Process cleanup
+
+onair starts two kinds of child process: short commands that it waits for, and
+the long-lived `log stream`.
+
+- A short command that exceeds its timeout is killed through its context, and
+  the wait for its output after the kill is bounded.
+- `log stream` runs in its own process group, so killing it also takes down
+  any grandchild that holds the pipe open.
+- The stream reader is counted before it starts. On every way out (quit,
+  `ctrl+c`, SIGTERM, a closed terminal, a panic) the view cancels its context,
+  which kills the stream, and waits up to two seconds for the reader to reap
+  it. A closed terminal (SIGHUP) is caught for exactly this reason: without it
+  Go would exit at once and leave `log stream` running.
+
+These are the only signals onair sends.
+
+## Decisions, and what was rejected
+
+- **Go with Bubble Tea and Lip Gloss.** A single static binary, and the runner
+  seam makes it testable on any OS.
+  - *Rejected: Swift with CoreAudio and CoreMediaIO.* It gives a native "device
+    in use" state, but the camera API does not say who holds the device, so the
+    log is needed anyway.
+  - *Rejected: Python with Textual.* Fastest to a good-looking screen, but it
+    needs a virtual environment to run.
+- **Read the unified log.** It is the only place macOS states who holds a
+  sensor. The cost is a private format that can change.
+- **No daemon.** The log can be read backwards, so history does not need a
+  background agent.
+  - *Rejected: a launchd agent with notifications or automatic drop rules.* It
+    adds an install step, a state file and unattended process killing.
+- **Show the command, never run it.**
+  - *Rejected: letting the tool kill holders or disable services.* The tool
+    stays read-only, and disabling system services would need `sudo`.
+- **Unknown over guessed.** Every source carries its own error to the screen.
+- **The TLS check is on demand.**
+  - *Rejected: automatic or periodic probing.* The tool otherwise reads local
+    state only, and periodic outbound connections would be noise for any
+    network monitoring on the machine.
+- **The browser instance is chosen by elimination, not by the site record.**
+  - *Rejected: choosing the instance from the site's `last_used` time.* It was
+    built first and replaced: the record can lag the hold by tens of minutes,
+    and it could name a bystander instance.
+  - *Rejected: listing browser tabs to confirm the site.* It needs a macOS
+    Automation permission prompt.
+- **Synthetic fixtures only.**
+  - *Rejected: committing real command output.* Profile dumps, keychain
+    certificates, process lists and browser files describe a specific machine,
+    and git history cannot be cleaned afterwards.
+- **Out of scope:** location services (the log source is unproven), UDP
+  listeners and login items.
+
+## Known limits
+
+- The log format is private to macOS. When it changes, onair shows `unknown`
+  or `log format changed?` until the parser is updated.
+- It reports what macOS attributes: a virtual-camera extension rather than the
+  application behind it, an application rather than one of its processes.
+  `aud` is labelled "System audio" from observation, not documentation.
+- Without `sudo`, `lsof` lists only your own listeners.
+- Reading the log needs a user in the `admin` group.
+- History is not merged: an application that reopens a sensor rapidly leaves
+  many short intervals.
+- The TLS check shows what onair's own process sees; a per-app proxy can treat
+  a browser differently.
+- Only the System keychain is read for CAs. A CA in the login keychain is not
+  seen, and a public CA installed into the System keychain reads as
+  `LOCAL CA`.
+- Site attribution covers Chromium-family browsers (Chrome, Edge, Brave, Arc,
+  Chromium), camera and microphone only, and is an inference.
+- Holder by elimination is confirmed on Google Chrome only.
+- Profiles are shown by name, organisation and payload type; their contents
+  are not read.
+- The System Settings locations in hints have not been checked against every
+  macOS release.
+- Because parsers are tested on invented samples, a real-format surprise shows
+  up only in a live run. One already has: the browser permission file's mixed
+  value types, which is why it is decoded entry by entry.
