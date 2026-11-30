@@ -50,6 +50,12 @@ commit the result with the `go.mod` change. The release archives ship that file.
 `assets/social-preview.png` is the repository's social preview image, uploaded in
 the repository settings; regenerate it from `assets/social-preview.svg`.
 
+The demo images in `assets/` are generated from the live view's golden files, so
+they show only invented data. After a change that alters those goldens, run
+`bash scripts/demo/regen.sh .` from the repository root and commit the result. It
+needs `python3` and `xmllint`; the social-preview PNG step also needs macOS
+(QuickLook) and ImageMagick.
+
 Two rules for tests:
 
 - **Never launch the interactive view.** The TUI is tested through its model:
