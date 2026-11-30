@@ -49,7 +49,7 @@ jobs:
             tar -C "${stage}" -czf "dist/${name}.tar.gz" onair LICENSE THIRD_PARTY_NOTICES.md README.md
             rm -rf "${stage}"
           done
-          (cd dist && sha256sum *.tar.gz > checksums.txt)
+          (cd dist && sha256sum -- *.tar.gz > checksums.txt)
           cat dist/checksums.txt
 
       # --verify-tag makes gh fail rather than create a tag when the pushed
